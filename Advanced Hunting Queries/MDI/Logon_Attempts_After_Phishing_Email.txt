@@ -1,4 +1,5 @@
-//Find logons that occurred right after malicious email was received
+//Logon attempts after receipt of malicious email can indicate account is compromised or being compromised
+
 let MaliciousEmail=EmailEvents
 | where ThreatTypes has_cs "Malware" 
 | project TimeEmail = Timestamp, Subject, SenderFromAddress, AccountName = tostring(split(RecipientEmailAddress, "@")[0]);
