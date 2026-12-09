@@ -1,0 +1,27 @@
+// MITRE T1539 - Suspicious Cookie Extraction Commands
+
+DeviceProcessEvents
+| where Timestamp >= ago(30d)
+| extend CommandLine = tolower(ProcessCommandLine)
+| extend ProcessName = tolower(FileName)
+| where
+    CommandLine contains "cookies.sqlite"
+    or CommandLine contains "cookies.binarycookies"
+    or CommandLine contains "network\\cookies"
+    or CommandLine contains "browser_cookie3"
+    or CommandLine contains "sqlite3"
+        and CommandLine contains "cookies"
+    or CommandLine contains "copy"
+        and CommandLine contains "cookies"
+    or CommandLine contains "login data"
+        and CommandLine contains "appdata"
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    SHA1
+| order by Timestamp desc
