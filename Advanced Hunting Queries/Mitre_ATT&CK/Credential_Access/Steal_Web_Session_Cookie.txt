@@ -1,0 +1,71 @@
+// MITRE ATT&CK T1539 - Steal Web Session Cookie
+// Detect suspicious browser cookie database activity
+
+DeviceFileEvents
+| where Timestamp >= ago(30d)
+| where
+    FileName in~ (
+        "Cookies",
+        "cookies.sqlite",
+        "Cookies.binarycookies",
+        "Login Data",
+        "Web Data"
+    )
+    or FolderPath contains "\\Network\\Cookies"
+    or FolderPath contains "\\Cookies\\"
+| extend ProcessName = tolower(InitiatingProcessFileName)
+| extend ProcessCommand = tolower(InitiatingProcessCommandLine)
+| extend BrowserProcess =
+    ProcessName in (
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe"
+    )
+| extend SuspiciousProcess =
+    ProcessName in (
+        "powershell.exe",
+        "pwsh.exe",
+        "cmd.exe",
+        "python.exe",
+        "pythonw.exe",
+        "wscript.exe",
+        "cscript.exe",
+        "rundll32.exe",
+        "regsvr32.exe",
+        "7z.exe",
+        "7za.exe",
+        "winrar.exe",
+        "rar.exe",
+        "sqlite3.exe",
+        "robocopy.exe",
+        "xcopy.exe"
+    )
+| extend SuspiciousCommand =
+    ProcessCommand contains "cookie"
+    or ProcessCommand contains "sqlite"
+    or ProcessCommand contains "login data"
+    or ProcessCommand contains "appdata"
+    or ProcessCommand contains "user data"
+| where SuspiciousProcess
+    or (not(BrowserProcess) and SuspiciousCommand)
+| extend RiskLevel = case(
+    SuspiciousProcess and SuspiciousCommand,
+        "High",
+    SuspiciousProcess,
+        "Medium",
+    "Low"
+)
+| project
+    Timestamp,
+    DeviceName,
+    FileName,
+    FolderPath,
+    ActionType,
+    InitiatingProcessAccountName,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    RiskLevel,
+    SHA1
+| order by Timestamp desc
