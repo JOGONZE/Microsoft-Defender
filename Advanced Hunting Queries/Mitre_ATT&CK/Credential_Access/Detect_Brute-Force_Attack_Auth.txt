@@ -1,0 +1,40 @@
+//Detect repeated failed authentication attempts against the same account from a single source IP address, including attempts followed by successful authentication.
+
+//Detection indicators:
+//Ten or more failed attempts within 15 minutes.
+//Repeated authentication failures from the same IP.
+//Successful authentication within a window containing numerous failures.
+//Potential automated password guessing.
+let Lookback = 7d;
+let TimeWindow = 15m;
+let FailureThreshold = 10;
+IdentityLogonEvents
+| where Timestamp >= ago(Lookback)
+| where isnotempty(AccountName)
+| where isnotempty(IPAddress)
+| extend Result = case(
+    ActionType contains "Failed", "Failure",
+    ActionType contains "Success", "Success",
+    "Other"
+)
+| where Result != "Other"
+| summarize
+    FailedAttempts = countif(Result == "Failure"),
+    SuccessfulAttempts = countif(Result == "Success"),
+    FirstSeen = min(Timestamp),
+    LastSeen = max(Timestamp),
+    Protocols = make_set(Protocol, 10),
+    FailureReasons = make_set(FailureReason, 10),
+    TargetDevices = make_set(DestinationDeviceName, 20)
+    by AccountName,
+       AccountDomain,
+       IPAddress,
+       DeviceName,
+       bin(Timestamp, TimeWindow)
+| where FailedAttempts >= FailureThreshold
+| extend RiskLevel = case(
+    SuccessfulAttempts > 0, "High - Success after failures",
+    FailedAttempts >= 50, "High - Excessive failures",
+    "Medium - Possible brute force"
+)
+| order by FailedAttempts desc
