@@ -1,0 +1,65 @@
+//Identify suspicious processes and command-line behaviors associated with network interception, ARP spoofing, DNS poisoning, and SMB relay attacks.
+
+//What this detects:
+//Execution of known network interception tools.
+//Potential NTLM relay activity.
+//LLMNR/NBT-NS poisoning tools.
+//ARP spoofing utilities.
+//Commands associated with traffic interception.
+let Lookback = 7d;
+DeviceProcessEvents
+| where Timestamp >= ago(Lookback)
+| extend Cmd = tolower(ProcessCommandLine)
+| extend Proc = tolower(FileName)
+| where
+    Proc in (
+        "responder.exe",
+        "mitmproxy.exe",
+        "bettercap.exe",
+        "ettercap.exe",
+        "arpspoof.exe",
+        "dnsspoof.exe",
+        "ntlmrelayx.exe",
+        "tcpdump.exe",
+        "tshark.exe"
+    )
+    or Cmd contains "responder.py"
+    or Cmd contains "ntlmrelayx"
+    or Cmd contains "impacket"
+    or Cmd contains "bettercap"
+    or Cmd contains "ettercap"
+    or Cmd contains "arpspoof"
+    or Cmd contains "dnsspoof"
+    or Cmd contains "mitmproxy"
+    or Cmd contains "sslstrip"
+    or Cmd contains "arp.spoof"
+    or Cmd contains "net.ipv4.ip_forward"
+| extend DetectionReason = case(
+    Cmd contains "ntlmrelayx"
+        or Proc == "ntlmrelayx.exe",
+        "Potential NTLM Relay",
+    Cmd contains "responder"
+        or Proc == "responder.exe",
+        "Potential LLMNR/NBT-NS Poisoning",
+    Cmd contains "arpspoof"
+        or Cmd contains "arp.spoof",
+        "Potential ARP Spoofing",
+    Cmd contains "dnsspoof",
+        "Potential DNS Spoofing",
+    Cmd contains "mitmproxy"
+        or Cmd contains "sslstrip",
+        "Potential Traffic Interception",
+    "Potential AiTM Tool Execution"
+)
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    DetectionReason,
+    SHA1,
+    DeviceId
+| order by Timestamp desc
