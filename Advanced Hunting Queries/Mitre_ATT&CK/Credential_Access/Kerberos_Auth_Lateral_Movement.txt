@@ -1,0 +1,22 @@
+//This query is for investigating lateral movement following credential or ticket compromise.
+let Lookback = 7d;
+let TimeWindow = 30m;
+IdentityLogonEvents
+| where Timestamp >= ago(Lookback)
+| where Protocol contains "Kerberos"
+| where isnotempty(AccountSid)
+| where isnotempty(DestinationDeviceName)
+| summarize
+    TotalAuthentications = count(),
+    UniqueTargets = dcount(DestinationDeviceName),
+    TargetDevices = make_set(DestinationDeviceName, 50),
+    SourceIPs = make_set(IPAddress, 20),
+    FirstSeen = min(Timestamp),
+    LastSeen = max(Timestamp)
+    by AccountSid,
+       AccountName,
+       AccountDomain,
+       DeviceName,
+       bin(Timestamp, TimeWindow)
+| where UniqueTargets >= 5
+| order by UniqueTargets desc
