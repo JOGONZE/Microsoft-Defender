@@ -1,0 +1,67 @@
+//Identify suspicious packet-capture utilities, promiscuous-mode configurations, and commands used to intercept network traffic.
+
+//What this detects:
+
+//Execution of Wireshark, tcpdump, Tshark, and similar tools.
+//Windows packet-capture commands.
+//Commands associated with promiscuous-mode configuration.
+//Potential network interception utilities.
+let Lookback = 7d;
+DeviceProcessEvents
+| where Timestamp >= ago(Lookback)
+| extend
+    Cmd = tolower(ProcessCommandLine),
+    Proc = tolower(FileName)
+| where
+    Proc in (
+        "wireshark.exe",
+        "dumpcap.exe",
+        "tshark.exe",
+        "tcpdump",
+        "tcpdump.exe",
+        "ettercap",
+        "ettercap.exe",
+        "bettercap",
+        "bettercap.exe",
+        "netsniff-ng",
+        "ngrep",
+        "windump.exe",
+        "pktmon.exe"
+    )
+    or Cmd contains "netsh trace start"
+    or Cmd contains "pktmon start"
+    or Cmd contains "tcpdump -i"
+    or Cmd contains "tshark -i"
+    or Cmd contains "ip link set"
+    or Cmd contains "promisc on"
+    or Cmd contains "set-promiscuous"
+    or Cmd contains "pcap_open_live"
+    or Cmd contains "pcap_create"
+| extend DetectionReason = case(
+    Cmd contains "promisc on"
+        or Cmd contains "set-promiscuous",
+        "Promiscuous Mode Configuration",
+    Proc in ("tcpdump", "tcpdump.exe",
+             "tshark.exe", "dumpcap.exe",
+             "wireshark.exe", "windump.exe"),
+        "Packet Capture Tool Execution",
+    Proc in ("ettercap", "ettercap.exe",
+             "bettercap", "bettercap.exe"),
+        "Potential Network Interception",
+    Cmd contains "netsh trace start"
+        or Cmd contains "pktmon start",
+        "Windows Packet Capture",
+    "Potential Network Sniffing"
+)
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    DetectionReason,
+    SHA1,
+    DeviceId
+| order by Timestamp desc
