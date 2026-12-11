@@ -1,0 +1,46 @@
+//Identify accounts experiencing repeated MFA-related authentication failures within a short period.
+
+//What this detects:
+
+//Multiple MFA-related authentication failures.
+//Repeated challenges affecting the same account.
+//Potential MFA fatigue attempts.
+//Suspicious authentication activity from multiple IP addresses.
+let Lookback = 7d;
+let TimeWindow = 15m;
+let FailureThreshold = 5;
+EntraIdSignInEvents
+| where Timestamp >= ago(Lookback)
+| where ErrorCode in (
+    500121,
+    500120,
+    50074,
+    50076,
+    50079
+)
+| summarize
+    FailedAttempts = count(),
+    UniqueSourceIPs = dcount(IPAddress),
+    SourceIPs = make_set(IPAddress, 20),
+    ErrorCodes = make_set(ErrorCode, 10),
+    Applications = make_set(Application, 20),
+    FirstSeen = min(Timestamp),
+    LastSeen = max(Timestamp)
+    by AccountUpn,
+       AccountObjectId,
+       bin(Timestamp, TimeWindow)
+| where FailedAttempts >= FailureThreshold
+| extend DetectionReason =
+    "Repeated MFA-related sign-in failures"
+| project
+    FirstSeen,
+    LastSeen,
+    AccountUpn,
+    AccountObjectId,
+    FailedAttempts,
+    UniqueSourceIPs,
+    SourceIPs,
+    ErrorCodes,
+    Applications,
+    DetectionReason
+| order by FailedAttempts desc
