@@ -1,0 +1,82 @@
+//Identify automated upload commands and correlate them with external network connections from the same process.
+
+//What this detects:
+
+//PowerShell commands potentially uploading data.
+//Rclone and AzCopy transfer operations.
+//Curl-based uploads.
+//Scripted file transfers.
+//External connections associated with potentially suspicious transfer commands.
+
+//Important: This query identifies potential exfiltration behavior, not confirmed data theft. Approved backup, deployment, and cloud synchronization tools can generate similar activity.
+let Lookback = 7d;
+let ExfilWindow = 30m;
+let SuspiciousProcesses =
+    DeviceProcessEvents
+    | where Timestamp >= ago(Lookback)
+    | extend Cmd = tolower(ProcessCommandLine)
+    | where FileName in~ (
+        "powershell.exe",
+        "pwsh.exe",
+        "cmd.exe",
+        "curl.exe",
+        "rclone.exe",
+        "winscp.exe",
+        "python.exe",
+        "python3",
+        "azcopy.exe",
+        "bitsadmin.exe"
+    )
+    | where
+        Cmd contains "upload"
+        or Cmd contains "put "
+        or Cmd contains "copyto"
+        or Cmd contains "sync "
+        or Cmd contains "invoke-restmethod"
+        or Cmd contains "invoke-webrequest"
+        or Cmd contains "start-bitstransfer"
+        or Cmd contains "multipart/form-data"
+        or Cmd contains "--data-binary"
+        or Cmd contains "--upload-file"
+        or Cmd contains " -t "
+    | project
+        DeviceId,
+        DeviceName,
+        ProcessTimestamp = Timestamp,
+        ProcessId,
+        ProcessCreationTime,
+        AccountName,
+        FileName,
+        ProcessCommandLine,
+        InitiatingProcessFileName;
+let ExternalConnections =
+    DeviceNetworkEvents
+    | where Timestamp >= ago(Lookback)
+    | where ActionType == "ConnectionSuccess"
+    | where RemoteIPType == "Public"
+    | project
+        DeviceId,
+        NetworkTimestamp = Timestamp,
+        ProcessId = InitiatingProcessId,
+        ProcessCreationTime = InitiatingProcessCreationTime,
+        RemoteIP,
+        RemoteUrl,
+        RemotePort;
+SuspiciousProcesses
+| join kind=inner ExternalConnections
+    on DeviceId, ProcessId, ProcessCreationTime
+| where NetworkTimestamp between
+    (ProcessTimestamp .. (ProcessTimestamp + ExfilWindow))
+| project
+    ProcessTimestamp,
+    NetworkTimestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    RemoteIP,
+    RemoteUrl,
+    RemotePort,
+    DeviceId
+| order by NetworkTimestamp desc
