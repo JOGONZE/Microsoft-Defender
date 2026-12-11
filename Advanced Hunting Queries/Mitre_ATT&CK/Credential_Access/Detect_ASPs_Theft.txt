@@ -1,0 +1,58 @@
+//Identify suspicious command-line activity targetting application-specific credentials.
+let Lookback = 7d;
+DeviceProcessEvents
+| where Timestamp >= ago(Lookback)
+| extend Cmd = tolower(ProcessCommandLine)
+| extend Process = tolower(FileName)
+| where Process in (
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "python.exe",
+    "python3",
+    "bash",
+    "sh",
+    "findstr.exe",
+    "grep.exe",
+    "rg.exe",
+    "reg.exe"
+)
+| where
+    Cmd contains "password"
+    or Cmd contains "app_password"
+    or Cmd contains "app-password"
+    or Cmd contains "client_secret"
+    or Cmd contains "clientsecret"
+    or Cmd contains "api_key"
+    or Cmd contains "credentials"
+    or Cmd contains "web.config"
+    or Cmd contains "applicationhost.config"
+    or Cmd contains ".env"
+    or Cmd contains "connectionstring"
+| extend SuspiciousActivity = case(
+    Cmd contains "web.config"
+        or Cmd contains "applicationhost.config",
+        "Application configuration credential discovery",
+    Cmd contains "client_secret"
+        or Cmd contains "clientsecret",
+        "Application client secret discovery",
+    Cmd contains "api_key"
+        or Cmd contains "app_password"
+        or Cmd contains "app-password",
+        "Application credential discovery",
+    Cmd contains "connectionstring",
+        "Database credential discovery",
+    "Potential credential discovery"
+)
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    SuspiciousActivity,
+    SHA1,
+    DeviceId
+| order by Timestamp desc
