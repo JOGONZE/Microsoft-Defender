@@ -1,0 +1,33 @@
+//This query provides a broader view of network connections originating from processes commonly used to host AI applications and automation.
+
+//Use this to identify AI-associated workloads communicating with unexpected external destinations.
+//For stronger results, replace the generic process list with the actual executable names and paths used by AI agents in your environment.
+let Lookback = 7d;
+DeviceNetworkEvents
+| where Timestamp >= ago(Lookback)
+| where ActionType == "ConnectionSuccess"
+| where RemoteIPType == "Public"
+| where InitiatingProcessFileName in~ (
+    "python.exe",
+    "python3",
+    "node.exe",
+    "node",
+    "ollama.exe",
+    "ollama",
+    "codex.exe",
+    "claude.exe"
+)
+| summarize
+    ConnectionCount = count(),
+    DestinationCount = dcount(RemoteIP),
+    DestinationIPs = make_set(RemoteIP, 50),
+    DestinationUrls = make_set(RemoteUrl, 50),
+    Ports = make_set(RemotePort, 20),
+    FirstSeen = min(Timestamp),
+    LastSeen = max(Timestamp)
+    by DeviceId,
+       DeviceName,
+       InitiatingProcessFileName,
+       InitiatingProcessCommandLine,
+       InitiatingProcessAccountName
+| order by DestinationCount desc
