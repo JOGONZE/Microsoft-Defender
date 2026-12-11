@@ -1,0 +1,69 @@
+//Identify processes attempting to access token ednpoints, extract cached tokens, or Retrieve managed identity access tokens.
+
+//Detects:
+//Azure Managed identity token endpoint access 
+//Suspicious OAuth access-token retrievel
+//Azure CLI & Powershell token retrievel
+//Command-line references to access and refresh tokens
+let Lookback = 7d;
+DeviceProcessEvents
+| where Timestamp >= ago(Lookback)
+| extend Cmd = tolower(ProcessCommandLine)
+| extend Proc = tolower(FileName)
+| where Proc in~ (
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "python.exe",
+    "python3",
+    "bash",
+    "sh",
+    "curl.exe",
+    "curl",
+    "wget.exe",
+    "wget",
+    "az.exe",
+    "az"
+)
+| where
+    Cmd contains "access_token"
+    or Cmd contains "refresh_token"
+    or Cmd contains "oauth/token"
+    or Cmd contains "oauth2/token"
+    or Cmd contains "oauth2/v2.0/token"
+    or Cmd contains "169.254.169.254"
+    or Cmd contains "metadata/identity/oauth2/token"
+    or Cmd contains "azureaccessToken"
+    or Cmd contains "azureProfile.json"
+    or Cmd contains "msal_token_cache"
+    or Cmd contains "token_cache"
+    or Cmd contains "get-azaccesstoken"
+    or Cmd contains "get-msaltoken"
+    or Cmd contains "az account get-access-token"
+| extend DetectionReason = case(
+    Cmd contains "169.254.169.254"
+        or Cmd contains "metadata/identity/oauth2/token",
+        "Azure Managed Identity Token Retrieval",
+    Cmd contains "refresh_token"
+        or Cmd contains "access_token",
+        "OAuth Token Access or Extraction",
+    Cmd contains "msal_token_cache"
+        or Cmd contains "token_cache",
+        "Token Cache Discovery",
+    Cmd contains "get-azaccesstoken"
+        or Cmd contains "az account get-access-token",
+        "Azure Access Token Retrieval",
+    "Potential Application Token Theft"
+)
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    DetectionReason,
+    SHA1,
+    DeviceId
+| order by Timestamp desc
